@@ -6,7 +6,7 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-VALID_STATUSES = {"saved", "applied", "interviewing", "offer", "closed", "rejected", "archived"}
+VALID_STATUSES = {"saved", "applied", "interviewing", "offer", "closed", "rejected", "archived", "offer_declined"}
 
 
 def update_job_status(

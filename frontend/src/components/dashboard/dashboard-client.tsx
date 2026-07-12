@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { ActivityFeed } from "@/components/dashboard/activity-feed";
+import { FunnelAnalytics } from "@/components/dashboard/funnel-analytics";
 import { MetricsOverview } from "@/components/dashboard/metrics-overview";
 import { DeleteAllDialog } from "@/components/jobs/delete-all-dialog";
 import { JobDetailsDialog } from "@/components/jobs/job-details-dialog";
@@ -16,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { useJobEvents } from "@/hooks/use-job-events";
 import { useJobs } from "@/hooks/use-jobs";
 import type { Job } from "@/types/job";
+
+type DashboardView = "board" | "analytics";
 
 export function DashboardClient() {
   const {
@@ -37,6 +40,7 @@ export function DashboardClient() {
     removeAllJobs
   } = useJobs();
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [activeView, setActiveView] = useState<DashboardView>("board");
 
   useJobEvents({ onJobsChanged: scheduleRealtimeReload });
 
@@ -77,27 +81,58 @@ export function DashboardClient() {
 
         <MetricsOverview metrics={metrics} />
 
+        <div className="border-b">
+          <div className="flex gap-5" role="tablist" aria-label="Dashboard view">
+            {[
+              { value: "board", label: "Board" },
+              { value: "analytics", label: "Analytics" }
+            ].map((tab) => {
+              const isActive = activeView === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={
+                    isActive
+                      ? "border-b-2 border-primary px-1 pb-3 text-sm font-semibold text-primary"
+                      : "border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  }
+                  onClick={() => setActiveView(tab.value as DashboardView)}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {errorMessage ? <ErrorState message={errorMessage} /> : null}
 
-        <section className="rounded-lg border bg-card p-3 shadow-sm">
-          <div className="mb-3 flex items-center justify-between gap-3 px-1">
-            <div>
-              <h3 className="text-base font-semibold">Hiring pipeline</h3>
-              <p className="text-sm text-muted-foreground">Move jobs with the status selector or let email sync update them automatically.</p>
+        {activeView === "board" ? (
+          <section className="rounded-lg border bg-card p-3 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3 px-1">
+              <div>
+                <h3 className="text-base font-semibold">Hiring pipeline</h3>
+                <p className="text-sm text-muted-foreground">Move jobs with the status selector or let email sync update them automatically.</p>
+              </div>
             </div>
-          </div>
-          {isLoading ? (
-            <BoardSkeleton />
-          ) : (
-            <KanbanBoard
-              jobs={jobs}
-              pendingJobIds={pendingJobIds}
-              onStatusChange={(jobId, status) => void changeStatus(jobId, status)}
-              onViewDetails={setSelectedJob}
-              onDelete={(job) => void removeJob(job)}
-            />
-          )}
-        </section>
+            {isLoading ? (
+              <BoardSkeleton />
+            ) : (
+              <KanbanBoard
+                jobs={jobs}
+                pendingJobIds={pendingJobIds}
+                onStatusChange={(jobId, status) => void changeStatus(jobId, status)}
+                onViewDetails={setSelectedJob}
+                onDelete={(job) => void removeJob(job)}
+              />
+            )}
+          </section>
+        ) : (
+          <FunnelAnalytics jobs={jobs} />
+        )}
 
         <ActivityFeed activities={activities} />
       </div>
