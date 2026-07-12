@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Job Posting Saver",
+  "version": "1.0.0",
+  "description": "Extract job posting details from LinkedIn, JobStreet, Indeed, and Bossjob and save them to TalentPipeline.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*",
+    "https://www.linkedin.com/*",
+    "https://linkedin.com/*",
+    "https://www.indeed.com/*",
+    "https://indeed.com/*",
+    "https://*.indeed.com/*",
+    "https://www.indeed.co.uk/*",
+    "https://*.indeed.co.uk/*",
+    "https://www.indeed.com.ph/*",
+    "https://*.indeed.com.ph/*",
+    "https://www.indeed.com.sg/*",
+    "https://*.indeed.com.sg/*",
+    "https://www.indeed.com.my/*",
+    "https://*.indeed.com.my/*",
+    "https://www.jobstreet.com/*",
+    "https://jobstreet.com/*",
+    "https://*.jobstreet.com/*",
+    "https://www.jobstreet.com.ph/*",
+    "https://*.jobstreet.com.ph/*",
+    "https://www.jobstreet.com.sg/*",
+    "https://*.jobstreet.com.sg/*",
+    "https://www.jobstreet.com.my/*",
+    "https://*.jobstreet.com.my/*",
+    "https://www.jobstreet.co.id/*",
+    "https://*.jobstreet.co.id/*",
+    "https://www.seek.com.au/*",
+    "https://*.seek.com.au/*",
+    "https://www.bossjob.com/*",
+    "https://bossjob.com/*",
+    "https://*.bossjob.com/*",
+    "https://www.bossjob.ph/*",
+    "https://bossjob.ph/*",
+    "https://*.bossjob.ph/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Save Job",
+    "default_popup": "popup.html"
+  }
+}
