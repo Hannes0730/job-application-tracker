@@ -3,7 +3,7 @@ import { Archive, Bookmark, Clock3, Send, Trophy } from "lucide-react";
 export const LANE_ORDER = ["saved", "applied", "interviewing", "offer", "closed"] as const;
 export type LaneStatus = (typeof LANE_ORDER)[number];
 export const STATUS_OPTIONS = LANE_ORDER;
-export const CLOSED_STATUSES = new Set(["closed", "rejected", "archived"]);
+export const CLOSED_STATUSES = new Set(["closed", "rejected", "archived", "offer_declined"]);
 
 export const PIPELINE_STATUS_CONFIG = {
   saved: {
