@@ -33,6 +33,7 @@ def ensure_database_schema() -> None:
             ALTER TABLE jobs ADD COLUMN IF NOT EXISTS experience_required_years INTEGER;
             ALTER TABLE jobs ADD COLUMN IF NOT EXISTS salary_metadata TEXT;
             ALTER TABLE jobs ADD COLUMN IF NOT EXISTS tracked_email_rule TEXT;
+            ALTER TABLE jobs ADD COLUMN IF NOT EXISTS interview_prep_json JSONB;
 
             CREATE TABLE IF NOT EXISTS email_sync_state (
                 key TEXT PRIMARY KEY,
