@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, Building2, CircleDollarSign, Code2, ExternalLink, Laptop, MapPin } from "lucide-react";
+import { BadgeCheck, Building2, CircleDollarSign, Code2, ExternalLink, FileText, Laptop, MapPin, Sparkles } from "lucide-react";
 
 import { EmailSyncPanel } from "@/components/jobs/email-sync-panel";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { downloadInterviewPrep } from "@/lib/interview-prep";
 import { formatDate } from "@/lib/status-config";
 import type { Job } from "@/types/job";
 
@@ -35,6 +36,9 @@ function DetailItem({ icon: Icon, label, value }: { icon: typeof MapPin; label: 
 export function JobDetailsDialog({ job, isOpen, isSaving, onOpenChange, onSaveEmailRule }: JobDetailsDialogProps) {
   if (!job) return null;
   const tech = Array.isArray(job.primary_tech_stack) ? job.primary_tech_stack.filter(Boolean) : [];
+  const isInterviewing = String(job.status || "").toLowerCase() === "interviewing";
+  const hasInterviewPrep = Boolean(job.interview_prep_json);
+  const isGeneratingPrep = isInterviewing && !hasInterviewPrep && Boolean(isSaving);
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -99,6 +103,29 @@ export function JobDetailsDialog({ job, isOpen, isSaving, onOpenChange, onSaveEm
               ) : null}
 
               <Separator />
+
+              {isInterviewing && (hasInterviewPrep || isGeneratingPrep) ? (
+                <section className="grid gap-3 rounded-lg border border-primary/25 bg-primary/5 p-4">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <FileText className="h-4 w-4" aria-hidden="true" />
+                      Mock interview prep
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-foreground">Generated from the saved role title and job description.</p>
+                  </div>
+                  {hasInterviewPrep ? (
+                    <Button className="w-full sm:w-fit" onClick={() => downloadInterviewPrep(job)}>
+                      <FileText className="h-4 w-4" aria-hidden="true" />
+                      Download Mock Interview Prep
+                    </Button>
+                  ) : (
+                    <Button className="w-full sm:w-fit" disabled>
+                      <Sparkles className="h-4 w-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+                      Generating Prep Guide...
+                    </Button>
+                  )}
+                </section>
+              ) : null}
 
               <section className="grid gap-3">
                 <h3 className="text-sm font-semibold">Job description</h3>

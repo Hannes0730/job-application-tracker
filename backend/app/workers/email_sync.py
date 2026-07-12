@@ -16,6 +16,7 @@ from app.core.job_events import publish_job_event
 from app.core.logging import get_logger
 from app.core.settings import get_settings
 from app.services.gemini import call_gemini_text
+from app.services.interview_prep import ensure_interview_prep_for_job
 from app.services.job_status import update_job_status
 
 logger = get_logger(__name__)
@@ -137,6 +138,12 @@ class EmailStatusSyncWorker:
                     )
 
                 if updated_job:
+                    if str(updated_job["status"]).lower() == "interviewing" and not updated_job.get("interview_prep_json"):
+                        prepared_job = ensure_interview_prep_for_job(str(updated_job["id"]), "email_sync")
+
+                        if prepared_job:
+                            updated_job = prepared_job
+
                     publish_job_event(
                         "job.status_changed",
                         {

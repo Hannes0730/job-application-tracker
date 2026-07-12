@@ -40,6 +40,7 @@ def update_job_status(
             experience_required_years,
             salary_metadata,
             tracked_email_rule,
+            interview_prep_json,
             status,
             created_at,
             updated_at
