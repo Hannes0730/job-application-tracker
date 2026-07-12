@@ -15,6 +15,7 @@ from app.core.job_events import publish_job_event, subscribe_job_events
 from app.core.logging import get_logger
 from app.core.settings import get_settings
 from app.services.gemini import call_gemini_text
+from app.services.interview_prep import ensure_interview_prep_for_job
 from app.services.job_status import update_job_status
 
 router = APIRouter(tags=["jobs"])
@@ -93,6 +94,7 @@ async def create_job(payload: JobCreate) -> dict[str, Any]:
                 experience_required_years,
                 salary_metadata,
                 tracked_email_rule,
+                interview_prep_json,
                 status,
                 created_at,
                 updated_at
@@ -318,6 +320,7 @@ async def list_jobs() -> dict[str, Any]:
                 experience_required_years,
                 salary_metadata,
                 tracked_email_rule,
+                interview_prep_json,
                 status,
                 created_at,
                 updated_at
@@ -384,11 +387,12 @@ async def update_job(job_id: str, payload: JobUpdate) -> dict[str, Any]:
                     work_arrangement_note,
                     primary_tech_stack,
                     experience_required_years,
-                    salary_metadata,
-                    tracked_email_rule,
-                    status,
-                    created_at,
-                    updated_at
+                salary_metadata,
+                tracked_email_rule,
+                interview_prep_json,
+                status,
+                created_at,
+                updated_at
                 FROM jobs
                 WHERE id = %s
                 """,
@@ -398,8 +402,23 @@ async def update_job(job_id: str, payload: JobUpdate) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Job not found")
 
+    row = dict(row)
+    if should_generate_interview_prep(row):
+        updated_row = await asyncio.to_thread(ensure_interview_prep_for_job, str(row["id"]), "manual")
+
+        if updated_row is not None:
+            row = updated_row
+
     publish_job_event("job.updated", {"job_id": str(row["id"]), "status": row["status"]})
     return {"ok": True, "job": serialize_job(row)}
+
+
+def should_generate_interview_prep(row: dict[str, Any]) -> bool:
+    if str(row.get("status") or "").strip().lower() != "interviewing":
+        return False
+
+    existing = row.get("interview_prep_json")
+    return existing in (None, {}, [])
 
 
 @router.delete("/jobs/{job_id}")
@@ -454,6 +473,7 @@ def serialize_job(row: dict[str, Any]) -> dict[str, Any]:
         "experience_required_years": row["experience_required_years"],
         "salary_metadata": row["salary_metadata"],
         "tracked_email_rule": row["tracked_email_rule"],
+        "interview_prep_json": row["interview_prep_json"],
         "status": row["status"],
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
