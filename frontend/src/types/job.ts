@@ -15,6 +15,13 @@ export interface Job {
   description?: string | null;
   status?: string | null;
   tracked_email_rule?: string | null;
+  interview_prep_json?: InterviewPrepGuide | null;
+}
+
+export interface InterviewPrepGuide {
+  core_topics?: string[] | null;
+  technical_questions?: string[] | null;
+  behavioral_questions?: string[] | null;
 }
 
 export interface JobsResponse {
