@@ -1,6 +1,6 @@
 # AGENT_HANDOFF.md
 
-Live handoff state for the next agent. Overwrite this file at the end of each meaningful task.
+Live handoff state for next agent. Overwrite this file at end of each meaningful task.
 
 ## Current State
 
@@ -8,139 +8,105 @@ TalentPipeline runs locally through Docker Compose:
 
 - Backend: `http://localhost:8000`
 - Frontend: `http://localhost:3000`
-- PostgreSQL host port: `localhost:5433` -> container `5432`
+- PostgreSQL host port last observed: `localhost:5433` -> container `5432`
 
 Current flow:
 
 ```text
 extension capture -> POST /api/v1/jobs -> FastAPI -> PostgreSQL -> Next.js Kanban dashboard
 email sync rule -> hourly IMAP poll -> Gemini status classification -> job status/history update -> SSE dashboard refresh
+manual or email-sync status interviewing -> Gemini interview prep JSON -> dashboard download .txt prep guide
 ```
 
 ## Last Completed Task
 
-Updated LinkedIn XPath/CSS fallbacks for location and description extraction.
+Changed interview prep generation to a 10-question hard cap.
 
-- LinkedIn description now explicitly prefers `#job-details`.
-- LinkedIn location now tries this XPath first:
-  `/html/body/div[6]/div[3]/div[4]/div/div/main/div/div[2]/div[2]/div/div[2]/div/div[2]/div[1]/div/div[1]/div/div[1]/div/div[3]/div/span/span[1]`
-- Then falls back to:
-  `/html/body/div[1]/div[2]/div[2]/div[2]/main/div/div[2]/div/div[2]/div/div[2]/div/div/div/div[1]/div/div[2]/div/div[1]/p/span[1]`
-- LinkedIn description XPath fallback remains:
-  `/html/body/div[7]/div[3]/div[4]/div/div/main/div/div[2]/div[2]/div/div[2]/div/div[2]/div[1]/div/div[4]/article`
-- Existing CSS selectors still run first; XPath only fills gaps.
-
-Previous completed task:
-
-Fixed extracted jobs overwriting the only row due to invalid LinkedIn source URLs.
-
-- Root cause: extension was sending `https://www.linkedin.com/undefined` as `source_url`.
-- Backend upsert is idempotent on `source_url`, so every capture with that same invalid URL updated the same row.
-- Added LinkedIn-specific extension source URL extraction:
-  - `/jobs/view/<id>` -> canonical `https://www.linkedin.com/jobs/view/<id>`
-  - search pages with `currentJobId=<id>` -> canonical view URL
-  - selected job links with `/jobs/view/` or `currentJobId=`
-- Hardened extension `absoluteUrl()` to reject missing, `undefined`, and `null` values.
-- Added backend guardrail: invalid source URLs like blank/`undefined`/`null`/`/undefined` become unique internal `urn:talentpipeline:missing-source-url:<uuid>` values so they cannot overwrite all jobs.
-- Existing bad row remains with `source_url = https://www.linkedin.com/undefined`; user can delete it manually if unwanted.
+- `backend/app/services/interview_prep.py` now requests:
+  - 6 technical questions
+  - 4 behavioral questions
+- Backend enforces max 10 total questions even if Gemini returns more.
+- `core_topics` remains capped at 8.
+- Existing non-empty `interview_prep_json` is not overwritten automatically; clear/regenerate is needed for old 5-question guides.
+- Rebuilt and restarted backend.
 
 Previous completed task:
 
-Migrated frontend from vanilla HTML/CSS/JS to a polished Next.js App Router dashboard.
+Fixed interview prep JSON staying null after email sync moved a job to `interviewing`.
 
-- Added Next.js App Router, React, TypeScript, Tailwind CSS, shadcn-style Radix primitives, and Lucide React.
-- Preserved backend API contracts:
-  - `GET /health`
-  - `GET /api/v1/jobs`
-  - `PATCH /api/v1/jobs/:id`
-  - `DELETE /api/v1/jobs/:id`
-  - `DELETE /api/v1/jobs`
-  - `EventSource /api/v1/jobs/events`
-- Preserved `NEXT_PUBLIC_TALENTPIPELINE_API_URL` with `http://localhost:8000` fallback.
-- Added typed API layer, typed job/activity models, structured TypeScript logger, status config, `useJobs`, and `useJobEvents`.
-- Redesigned app shell, metrics, Kanban lanes/cards, activity feed, job details dialog, email sync panel, status selector, delete job dialog, and high-friction delete-all dialog.
-- Preserved realtime SSE refresh behavior with debounced reload and cleanup on unmount.
-- Converted Docker frontend build to static-export Next.js served by Nginx.
-- Removed obsolete vanilla frontend files.
-- Added `.gitignore` for Node/Next build artifacts and `.env`.
-- Updated `README.md` and `CONTEXT.md`.
-- Built and restarted frontend container; new frontend is serving at `http://localhost:3000`.
+- Root cause: prep generation only ran in manual `PATCH /api/v1/jobs/{job_id}` path.
+- Email sync uses `update_job_status()` directly, so email-classified `interviewing` jobs skipped prep generation.
+- Added shared `backend/app/services/interview_prep.py`.
+- Manual PATCH and email sync now both call `ensure_interview_prep_for_job()`.
+- Increased Gemini HTTP timeout from 20s to configurable default 60s.
+- Interview prep calls use `timeout_seconds=90` and `generation_config={"thinking_level": "low", "temperature": 0.2}`.
+- Gemini response parser now accepts top-level `output_text` before falling back to `steps`.
+- Rebuilt and restarted backend.
+- Manually retried current interviewing job:
+  - `12444709-44de-4540-be60-f6ddd0b0b5cd`
+  - DB now has `interview_prep_json IS NULL = false`
+  - `technical_questions` count is `3`
+  - Backend log shows `job.interview_prep.generated`.
 
 Previous completed task:
 
-Improved email sync safety for same-company jobs and rejection emails.
+Implemented AI Interview Prep & Document Exporter.
 
-## Files Added
+- Added nullable `jobs.interview_prep_json JSONB` to first-run DB init and runtime schema repair.
+- `PATCH /api/v1/jobs/{job_id}` now generates interview prep when status becomes `interviewing` and prep is empty.
+- Gemini prompt returns structured JSON:
+  - `core_topics`
+  - `technical_questions`
+  - `behavioral_questions`
+- Backend stores generated prep JSON and includes it in job API payloads.
+- Frontend job details dialog now shows:
+  - `Download Mock Interview Prep` when interviewing prep exists.
+  - `Generating Prep Guide...` while status update is pending and prep is not yet present.
+- Added client-side `.txt` export using `Blob`, object URL, generated `<a>`, and filename `[Company]-[Title]-Prep.txt`.
 
-- `.gitignore`
-- `frontend/package.json`
-- `frontend/package-lock.json`
-- `frontend/next.config.mjs`
-- `frontend/tsconfig.json`
-- `frontend/next-env.d.ts`
-- `frontend/postcss.config.mjs`
-- `frontend/tailwind.config.ts`
-- `frontend/components.json`
-- `frontend/eslint.config.mjs`
-- `frontend/src/app/globals.css`
-- `frontend/src/app/layout.tsx`
-- `frontend/src/app/page.tsx`
-- `frontend/src/components/**`
-- `frontend/src/hooks/use-jobs.ts`
-- `frontend/src/hooks/use-job-events.ts`
-- `frontend/src/lib/api.ts`
-- `frontend/src/lib/constants.ts`
-- `frontend/src/lib/logger.ts`
-- `frontend/src/lib/status-config.ts`
-- `frontend/src/lib/utils.ts`
-- `frontend/src/types/activity.ts`
-- `frontend/src/types/job.ts`
-
-## Files Modified
+## Files Changed
 
 - `backend/app/api/jobs.py`
-- `docker/frontend/Dockerfile`
-- `extension/parsers.js`
-- `README.md`
-- `CONTEXT.md`
+- `backend/app/services/gemini.py`
+- `backend/app/services/interview_prep.py`
+- `backend/app/workers/email_sync.py`
+- `backend/app/core/db.py`
+- `backend/app/services/job_status.py`
+- `docker/db-init/01-init-db.sh`
+- `frontend/src/types/job.ts`
+- `frontend/src/lib/interview-prep.ts`
+- `frontend/src/components/jobs/job-details-dialog.tsx`
 - `AGENT_HANDOFF.md`
-
-## Files Removed
-
-- `frontend/index.html`
-- `frontend/src/app.js`
-- `frontend/src/logger.js`
-- `frontend/src/styles.css`
 
 ## Validation Performed
 
-- `node --check extension/parsers.js`
-- `uv run python -m compileall app main.py`
-- Direct smoke test:
-  - `normalize_source_url('https://www.linkedin.com/undefined')` returns unique `urn:talentpipeline:missing-source-url:<uuid>`
-  - LinkedIn `currentJobId=1234567890` returns `https://www.linkedin.com/jobs/view/1234567890`
-- `npm.cmd install`
-- `npm.cmd run lint`
-- `npm.cmd run typecheck`
-- `npm.cmd run build`
-- `docker compose build frontend`
-  - Tool timed out at 180s, but image completed successfully (`automate_job_application-frontend latest` created).
-- `docker compose up -d frontend`
-- `Invoke-WebRequest -UseBasicParsing http://localhost:3000` -> `200`
-- `Invoke-WebRequest -UseBasicParsing http://localhost:8000/health` -> `{"status":"ok"}`
-- `Invoke-WebRequest -UseBasicParsing http://localhost:8000/api/v1/jobs` -> `200`
-- `docker compose ps` shows frontend running from `automate_job_application-frontend`.
+- `uv run python -m compileall app main.py` from `backend/` -> passed with escalation for Windows uv cache access.
+- `npm.cmd run lint` from `frontend/` -> passed.
+- `npm.cmd run typecheck` from `frontend/` -> passed.
+- `npm.cmd run build` from `frontend/` -> passed with escalation after sandbox run timed out.
+- `docker compose build backend frontend` -> passed.
+- `docker compose up -d backend frontend` -> passed.
+- `Invoke-WebRequest -UseBasicParsing http://localhost:8000/health` -> `{"status":"ok"}`.
+- `Invoke-WebRequest -UseBasicParsing http://localhost:8000/api/v1/jobs` -> `200`.
+- `Invoke-WebRequest -UseBasicParsing http://localhost:3000` -> `200`.
+- `docker compose ps` -> backend healthy, frontend running, postgres healthy.
+- `uv run python -m compileall app main.py` after email-sync fix -> passed.
+- `docker compose build backend` after email-sync fix -> passed.
+- `docker compose up -d backend` after email-sync fix -> passed.
+- Manual PATCH retry for current job -> `interview_prep_json` populated.
+- Postgres check -> `prep_is_null = f`, `technical_count = 3`.
+- `uv run python -m compileall app main.py` after 10-question cap -> passed.
+- `docker compose build backend` after 10-question cap -> passed.
+- `docker compose up -d backend` after 10-question cap -> passed.
+- `Invoke-WebRequest -UseBasicParsing http://localhost:8000/health` after 10-question cap -> `{"status":"ok"}`.
 
 Notes:
 
-- `next build` needed escalation because Windows denied Next build artifact writes under `.next`.
-- `next lint` is deprecated/interactive in Next 15; lint was migrated to ESLint CLI.
-- Local preview is also available at `http://127.0.0.1:3001` from a Next dev server started during this task.
-- Full manual browser QA across mobile/tablet was not completed; build and endpoint checks passed.
+- First non-escalated `uv` compile failed because sandbox could not access `C:\Users\Edward\AppData\Local\uv\cache`.
+- First non-escalated `next build` timed out at 180s while starting; escalated rerun completed in ~24s.
+- `git diff` check did not run in sandbox because Git did not recognize the root repository there; source validation above passed.
 
 ## Running Service State
-
-Last observed:
 
 - `talentpipeline-backend`: healthy, port `8000`
 - `talentpipeline-frontend`: running, port `3000`
@@ -148,19 +114,17 @@ Last observed:
 
 ## Known Notes
 
-- Frontend Docker uses `npm ci`, builds the static export, and serves `frontend/next-build` through Nginx.
-- Static export API calls go directly to backend; no Next route handlers/proxies were added.
-- `NEXT_PUBLIC_TALENTPIPELINE_API_URL` can override the local API URL at build time.
-- NPM audit reported 2 moderate vulnerabilities in installed frontend dependency tree; no audit fix was applied.
+- Existing Docker DB gets `interview_prep_json` through `ensure_database_schema()` on backend startup.
+- Fresh Docker DB gets column through `docker/db-init/01-init-db.sh`.
+- Interview prep generation now happens for both dashboard PATCH route and direct `email_sync` status updates.
+- If `GEMINI_API_KEY` is missing or Gemini fails, status update still succeeds and prep remains null.
+- Frontend has moved to Next.js/TypeScript; old `frontend/src/app.js` and `index.html` no longer exist.
 
 ## Next Best Step
 
-Open `http://localhost:3000`, check desktop/mobile layout, then test:
+Rebuild/restart backend and frontend containers, then test:
 
-- Status selector patch
-- Details dialog
-- Email sync rule save
-- Single delete
-- Delete all confirmation
-- Extension extraction triggering SSE refresh
-- Email sync triggering SSE refresh
+- Move a job to `interviewing`.
+- Confirm PATCH response includes `interview_prep_json`.
+- Open details dialog.
+- Download prep guide and inspect `.txt` formatting.
