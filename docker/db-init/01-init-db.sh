@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     salary_metadata TEXT,
     tracked_email_rule TEXT,
     interview_prep_json JSONB,
+    resume_tweaks_json JSONB,
+    harvard_resume_json JSONB,
     status TEXT NOT NULL DEFAULT 'saved',
     created_by UUID REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
