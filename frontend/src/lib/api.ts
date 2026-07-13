@@ -1,6 +1,8 @@
 import { API_BASE_URL } from "@/lib/constants";
 import type { Job, JobResponse, JobsResponse } from "@/types/job";
 
+export type AIProvider = "gemini" | "openai";
+
 async function parseJson<T>(response: Response, message: string): Promise<T> {
   if (!response.ok) {
     throw new Error(`${message} failed with HTTP ${response.status}`);
@@ -31,6 +33,44 @@ export async function updateJob(jobId: string, payload: { status?: string; track
     "Job update"
   );
   return data.job;
+}
+
+export async function optimizeResume(jobId: string, payload: { provider: AIProvider; baseline_resume: string }): Promise<Job> {
+  const data = await parseJson<JobResponse>(
+    await fetch(`${API_BASE_URL}/api/v1/jobs/${jobId}/optimize-resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }),
+    "Resume optimization"
+  );
+  return data.job;
+}
+
+export async function downloadHarvardResume(jobId: string, payload: { provider: AIProvider; baseline_resume: string; resume_file?: File | null }): Promise<{ blob: Blob; filename: string }> {
+  const formData = new FormData();
+  formData.set("provider", payload.provider);
+  formData.set("baseline_resume", payload.baseline_resume);
+
+  if (payload.resume_file) {
+    formData.set("resume_file", payload.resume_file);
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/v1/jobs/${jobId}/optimize-resume/document`, {
+    method: "POST",
+    body: formData
+  });
+
+  if (!response.ok) {
+    throw new Error(`Harvard resume download failed with HTTP ${response.status}`);
+  }
+
+  const contentDisposition = response.headers.get("Content-Disposition") || "";
+  const filenameMatch = contentDisposition.match(/filename="([^"]+)"/);
+  return {
+    blob: await response.blob(),
+    filename: filenameMatch?.[1] || "Harvard-Resume.docx"
+  };
 }
 
 export async function deleteJob(jobId: string): Promise<void> {
