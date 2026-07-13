@@ -69,6 +69,8 @@ def ensure_interview_prep_for_job(job_id: str, event_source: str) -> dict[str, A
                 salary_metadata,
                 tracked_email_rule,
                 interview_prep_json,
+                resume_tweaks_json,
+                harvard_resume_json,
                 status,
                 created_at,
                 updated_at
