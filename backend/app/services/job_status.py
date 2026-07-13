@@ -41,6 +41,8 @@ def update_job_status(
             salary_metadata,
             tracked_email_rule,
             interview_prep_json,
+            resume_tweaks_json,
+            harvard_resume_json,
             status,
             created_at,
             updated_at

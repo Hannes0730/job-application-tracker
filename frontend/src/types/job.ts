@@ -16,12 +16,35 @@ export interface Job {
   status?: string | null;
   tracked_email_rule?: string | null;
   interview_prep_json?: InterviewPrepGuide | null;
+  resume_tweaks_json?: ResumeTweaks | null;
+  harvard_resume_json?: HarvardResume | null;
 }
 
 export interface InterviewPrepGuide {
   core_topics?: string[] | null;
   technical_questions?: string[] | null;
   behavioral_questions?: string[] | null;
+}
+
+export interface ResumeTweaks {
+  keywords_to_add?: string[] | null;
+  bullet_tweaks?: ResumeBulletTweak[] | null;
+}
+
+export interface ResumeBulletTweak {
+  original?: string | null;
+  optimized?: string | null;
+}
+
+export interface HarvardResume {
+  name?: string | null;
+  contact_line?: string | null;
+  education?: unknown[] | null;
+  experience?: unknown[] | null;
+  projects?: unknown[] | null;
+  leadership?: unknown[] | null;
+  additional?: unknown[] | null;
+  skills?: Record<string, unknown> | null;
 }
 
 export interface JobsResponse {

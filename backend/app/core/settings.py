@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     postgres_password: str = "change-me"
     jwt_secret: str = "change-me"
     openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com"
     gemini_model: str = "gemini-3.5-flash"

@@ -11,6 +11,8 @@ from email.utils import parseaddr
 from typing import Any
 from urllib.error import URLError
 
+from psycopg import OperationalError
+
 from app.core.db import db_connection
 from app.core.job_events import publish_job_event
 from app.core.logging import get_logger
@@ -22,6 +24,7 @@ from app.services.job_status import update_job_status
 logger = get_logger(__name__)
 SYNC_KEY = "inbox_status_sync"
 ACTIONABLE_STATUSES = {"applied", "interviewing", "offer", "rejected"}
+TRANSIENT_DB_RETRY_SECONDS = 60
 
 
 @dataclass
@@ -53,13 +56,25 @@ class EmailStatusSyncWorker:
         )
 
         while not self._stop_event.is_set():
+            sleep_seconds = self.settings.email_sync_interval_seconds
+
             try:
                 await asyncio.to_thread(self.sync_once)
+            except OperationalError as error:
+                sleep_seconds = min(TRANSIENT_DB_RETRY_SECONDS, self.settings.email_sync_interval_seconds)
+                logger.warning(
+                    "email_sync.database_unavailable",
+                    extra={
+                        "service": "backend",
+                        "error": str(error),
+                        "retry_seconds": sleep_seconds,
+                    },
+                )
             except Exception as error:
                 logger.exception("email_sync.failed", extra={"service": "backend", "error": str(error)})
 
             try:
-                await asyncio.wait_for(self._stop_event.wait(), timeout=self.settings.email_sync_interval_seconds)
+                await asyncio.wait_for(self._stop_event.wait(), timeout=sleep_seconds)
             except asyncio.TimeoutError:
                 continue
 

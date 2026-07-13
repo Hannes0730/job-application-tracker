@@ -2,13 +2,14 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { checkHealth, deleteAllJobs, deleteJob, getJobs, updateJob } from "@/lib/api";
+import { checkHealth, deleteAllJobs, deleteJob, downloadHarvardResume, getJobs, optimizeResume, updateJob, type AIProvider } from "@/lib/api";
 import { logger } from "@/lib/logger";
 import { CLOSED_STATUSES, laneForStatus } from "@/lib/status-config";
 import type { ActivityItem, ActivityType } from "@/types/activity";
 import type { Job } from "@/types/job";
 
 type ApiState = "checking" | "connected" | "offline";
+const AI_PROVIDER_STORAGE_KEY = "talentpipeline.ai_provider";
 
 const initialActivity: ActivityItem[] = [
   {
@@ -23,6 +24,14 @@ function activityId() {
 }
 
 export function useJobs() {
+  const [aiProvider, setAiProviderState] = useState<AIProvider>(() => {
+    if (typeof window === "undefined") {
+      return "gemini";
+    }
+
+    const storedProvider = window.localStorage.getItem(AI_PROVIDER_STORAGE_KEY);
+    return storedProvider === "openai" ? "openai" : "gemini";
+  });
   const [jobs, setJobs] = useState<Job[]>([]);
   const [activities, setActivities] = useState<ActivityItem[]>(initialActivity);
   const [apiState, setApiState] = useState<ApiState>("checking");
@@ -35,6 +44,14 @@ export function useJobs() {
 
   const appendActivity = useCallback((message: string, type: ActivityType = "info") => {
     setActivities((current) => [{ id: activityId(), message, type }, ...current].slice(0, 40));
+  }, []);
+
+  const setAiProvider = useCallback((provider: AIProvider) => {
+    setAiProviderState(provider);
+
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(AI_PROVIDER_STORAGE_KEY, provider);
+    }
   }, []);
 
   const refreshHealth = useCallback(async () => {
@@ -148,6 +165,61 @@ export function useJobs() {
     [appendActivity, markPending]
   );
 
+  const optimizeJobResume = useCallback(
+    async (jobId: string, baselineResume: string) => {
+      markPending(jobId, true);
+      logger.info("frontend.job.resume_optimizer.start", { jobId, provider: aiProvider });
+
+      try {
+        const updatedJob = await optimizeResume(jobId, {
+          provider: aiProvider,
+          baseline_resume: baselineResume
+        });
+        setJobs((current) => current.map((job) => (job.id === jobId ? updatedJob : job)));
+        appendActivity(`Optimized resume tips for ${updatedJob.title || "job"}.`, "success");
+        return updatedJob;
+      } catch (error) {
+        appendActivity("Unable to optimize resume.", "error");
+        logger.error("frontend.job.resume_optimizer.error", { jobId, provider: aiProvider, error: logger.errorDetails(error) });
+        throw error;
+      } finally {
+        markPending(jobId, false);
+      }
+    },
+    [aiProvider, appendActivity, markPending]
+  );
+
+  const downloadJobHarvardResume = useCallback(
+    async (jobId: string, baselineResume: string, resumeFile?: File | null) => {
+      markPending(jobId, true);
+      logger.info("frontend.job.harvard_resume.start", { jobId, provider: aiProvider, hasFile: Boolean(resumeFile) });
+
+      try {
+        const result = await downloadHarvardResume(jobId, {
+          provider: aiProvider,
+          baseline_resume: baselineResume,
+          resume_file: resumeFile || null
+        });
+        const url = URL.createObjectURL(result.blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = result.filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+        appendActivity("Downloaded Harvard resume draft.", "success");
+      } catch (error) {
+        appendActivity("Unable to download Harvard resume.", "error");
+        logger.error("frontend.job.harvard_resume.error", { jobId, provider: aiProvider, error: logger.errorDetails(error) });
+        throw error;
+      } finally {
+        markPending(jobId, false);
+      }
+    },
+    [aiProvider, appendActivity, markPending]
+  );
+
   const removeJob = useCallback(
     async (job: Job) => {
       markPending(job.id, true);
@@ -196,6 +268,7 @@ export function useJobs() {
     jobs,
     metrics,
     activities,
+    aiProvider,
     apiState,
     isLoading,
     isRefreshing,
@@ -203,11 +276,14 @@ export function useJobs() {
     pendingJobIds,
     isDeletingAll,
     appendActivity,
+    setAiProvider,
     refreshHealth,
     loadJobs,
     scheduleRealtimeReload,
     changeStatus,
     saveEmailRule,
+    optimizeJobResume,
+    downloadJobHarvardResume,
     removeJob,
     removeAllJobs
   };

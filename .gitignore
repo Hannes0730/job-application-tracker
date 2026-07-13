@@ -9,3 +9,5 @@ backend/__pycache__/
 backend/.pytest_cache/
 
 .env
+
+repomix-output.xml
