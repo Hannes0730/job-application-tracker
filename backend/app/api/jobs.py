@@ -6,17 +6,20 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from psycopg.types.json import Jsonb
 
 from app.core.db import db_connection
 from app.core.job_events import publish_job_event, subscribe_job_events
 from app.core.logging import get_logger
 from app.core.settings import get_settings
+from app.services.ai_factory import call_ai_text
 from app.services.gemini import call_gemini_text
 from app.services.interview_prep import ensure_interview_prep_for_job
 from app.services.job_status import update_job_status
+from app.services.resume_document import build_harvard_resume_docx, extract_docx_text, generate_harvard_resume_json
 
 router = APIRouter(tags=["jobs"])
 logger = get_logger(__name__)
@@ -37,6 +40,11 @@ class JobCreate(BaseModel):
 class JobUpdate(BaseModel):
     status: str | None = None
     tracked_email_rule: str | None = None
+
+
+class ResumeOptimizeRequest(BaseModel):
+    provider: str = "gemini"
+    baseline_resume: str = Field(default="", min_length=1)
 
 
 @router.post("/jobs", status_code=201)
@@ -95,6 +103,8 @@ async def create_job(payload: JobCreate) -> dict[str, Any]:
                 salary_metadata,
                 tracked_email_rule,
                 interview_prep_json,
+                resume_tweaks_json,
+                harvard_resume_json,
                 status,
                 created_at,
                 updated_at
@@ -321,6 +331,8 @@ async def list_jobs() -> dict[str, Any]:
                 salary_metadata,
                 tracked_email_rule,
                 interview_prep_json,
+                resume_tweaks_json,
+                harvard_resume_json,
                 status,
                 created_at,
                 updated_at
@@ -390,6 +402,8 @@ async def update_job(job_id: str, payload: JobUpdate) -> dict[str, Any]:
                 salary_metadata,
                 tracked_email_rule,
                 interview_prep_json,
+                resume_tweaks_json,
+                harvard_resume_json,
                 status,
                 created_at,
                 updated_at
@@ -411,6 +425,229 @@ async def update_job(job_id: str, payload: JobUpdate) -> dict[str, Any]:
 
     publish_job_event("job.updated", {"job_id": str(row["id"]), "status": row["status"]})
     return {"ok": True, "job": serialize_job(row)}
+
+
+@router.post("/jobs/{job_id}/optimize-resume")
+async def optimize_resume(job_id: str, payload: ResumeOptimizeRequest) -> dict[str, Any]:
+    baseline_resume = payload.baseline_resume.strip()
+
+    if not baseline_resume:
+        raise HTTPException(status_code=400, detail="Baseline resume is required")
+
+    with db_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                id,
+                title,
+                company_name,
+                description
+            FROM jobs
+            WHERE id = %s
+            """,
+            (job_id,),
+        ).fetchone()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    try:
+        resume_tweaks = await asyncio.to_thread(generate_resume_tweaks, dict(row), baseline_resume, payload.provider)
+    except ValueError as error:
+        logger.warning(
+            "job.resume_optimizer.failed",
+            extra={"service": "backend", "job_id": job_id, "error": str(error)},
+        )
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (URLError, TimeoutError, RuntimeError, KeyError, json.JSONDecodeError) as error:
+        logger.warning(
+            "job.resume_optimizer.failed",
+            extra={"service": "backend", "job_id": job_id, "error": str(error)},
+        )
+        raise HTTPException(status_code=502, detail="Resume optimization failed") from error
+
+    with db_connection() as connection:
+        updated_row = connection.execute(
+            """
+            UPDATE jobs
+            SET resume_tweaks_json = %s, updated_at = NOW()
+            WHERE id = %s
+            RETURNING
+                id,
+                title,
+                company_name,
+                location,
+                source_platform,
+                source_url,
+                description,
+                work_arrangement,
+                work_arrangement_note,
+                primary_tech_stack,
+                experience_required_years,
+                salary_metadata,
+                tracked_email_rule,
+                interview_prep_json,
+                resume_tweaks_json,
+                harvard_resume_json,
+                status,
+                created_at,
+                updated_at
+            """,
+            (Jsonb(resume_tweaks), job_id),
+        ).fetchone()
+
+    if updated_row is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    logger.info(
+        "job.resume_optimizer.completed",
+        extra={"service": "backend", "job_id": job_id, "provider": payload.provider},
+    )
+    publish_job_event("job.resume_optimized", {"job_id": job_id})
+    return {"ok": True, "job": serialize_job(updated_row)}
+
+
+@router.post("/jobs/{job_id}/optimize-resume/document")
+async def download_optimized_resume(job_id: str, request: Request) -> StreamingResponse:
+    form = await request.form()
+    provider = str(form.get("provider") or "gemini")
+    pasted_resume = str(form.get("baseline_resume") or "").strip()
+    uploaded_resume_text = ""
+    resume_file = form.get("resume_file")
+
+    if resume_file is not None and hasattr(resume_file, "read"):
+        filename = str(getattr(resume_file, "filename", "") or "").lower()
+        file_bytes = await resume_file.read()
+
+        if filename.endswith(".docx"):
+            uploaded_resume_text = extract_docx_text(file_bytes)
+        elif filename.endswith(".txt") or not filename:
+            uploaded_resume_text = file_bytes.decode("utf-8", errors="ignore")
+        else:
+            raise HTTPException(status_code=400, detail="Resume file must be .docx or .txt")
+
+    baseline_resume = "\n\n".join(part for part in [uploaded_resume_text.strip(), pasted_resume] if part)
+
+    if not baseline_resume:
+        raise HTTPException(status_code=400, detail="Baseline resume text or DOCX file is required")
+
+    with db_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                id,
+                title,
+                company_name,
+                description
+            FROM jobs
+            WHERE id = %s
+            """,
+            (job_id,),
+        ).fetchone()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    try:
+        harvard_resume = await asyncio.to_thread(generate_harvard_resume_json, dict(row), baseline_resume, provider)
+        docx_bytes = await asyncio.to_thread(build_harvard_resume_docx, harvard_resume)
+    except ValueError as error:
+        logger.warning(
+            "job.harvard_resume.failed",
+            extra={"service": "backend", "job_id": job_id, "error": str(error)},
+        )
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (URLError, TimeoutError, RuntimeError, KeyError, json.JSONDecodeError) as error:
+        logger.warning(
+            "job.harvard_resume.failed",
+            extra={"service": "backend", "job_id": job_id, "error": str(error)},
+        )
+        raise HTTPException(status_code=502, detail="Harvard resume generation failed") from error
+
+    with db_connection() as connection:
+        connection.execute(
+            """
+            UPDATE jobs
+            SET harvard_resume_json = %s, updated_at = NOW()
+            WHERE id = %s
+            """,
+            (Jsonb(harvard_resume), job_id),
+        )
+
+    safe_company = re.sub(r"[^A-Za-z0-9]+", "-", str(row["company_name"] or "company").strip()).strip("-") or "company"
+    safe_title = re.sub(r"[^A-Za-z0-9]+", "-", str(row["title"] or "resume").strip()).strip("-") or "resume"
+    filename = f"{safe_company}-{safe_title}-Harvard-Resume.docx"
+
+    logger.info(
+        "job.harvard_resume.completed",
+        extra={"service": "backend", "job_id": job_id, "provider": provider, "download_filename": filename},
+    )
+    publish_job_event("job.harvard_resume.generated", {"job_id": job_id})
+    return StreamingResponse(
+        iter([docx_bytes]),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{filename}',
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
+    )
+
+
+def generate_resume_tweaks(job: dict[str, Any], baseline_resume: str, provider: str) -> dict[str, Any]:
+    prompt = (
+        "Optimize this baseline resume for the target job. "
+        "Return only valid JSON with exactly these keys: "
+        "keywords_to_add as an array of high-priority strings, "
+        "bullet_tweaks as an array of objects with original and optimized string keys. "
+        "Keep optimized bullets truthful to the baseline resume. Do not invent experience.\n\n"
+        f"Job Title:\n{str(job.get('title') or '')[:500]}\n\n"
+        f"Company:\n{str(job.get('company_name') or '')[:500]}\n\n"
+        f"Job Description:\n{str(job.get('description') or '')[:12000]}\n\n"
+        f"Baseline Resume:\n{baseline_resume[:16000]}"
+    )
+    text = call_ai_text(
+        provider,
+        prompt,
+        "Return only valid JSON. Do not wrap the response in markdown. No extra prose.",
+    )
+    parsed = json.loads(clean_json_text(text))
+
+    return {
+        "keywords_to_add": normalize_string_list(parsed.get("keywords_to_add"))[:20],
+        "bullet_tweaks": normalize_bullet_tweaks(parsed.get("bullet_tweaks"))[:10],
+    }
+
+
+def clean_json_text(text: str) -> str:
+    cleaned = str(text or "").strip()
+
+    if cleaned.startswith("```json"):
+        cleaned = cleaned.removeprefix("```json").strip()
+    elif cleaned.startswith("```"):
+        cleaned = cleaned.removeprefix("```").strip()
+
+    if cleaned.endswith("```"):
+        cleaned = cleaned.removesuffix("```").strip()
+
+    return cleaned
+
+
+def normalize_bullet_tweaks(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+
+    tweaks: list[dict[str, str]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+
+        original = str(item.get("original") or "").strip()
+        optimized = str(item.get("optimized") or "").strip()
+
+        if original and optimized:
+            tweaks.append({"original": original, "optimized": optimized})
+
+    return tweaks
 
 
 def should_generate_interview_prep(row: dict[str, Any]) -> bool:
@@ -474,6 +711,8 @@ def serialize_job(row: dict[str, Any]) -> dict[str, Any]:
         "salary_metadata": row["salary_metadata"],
         "tracked_email_rule": row["tracked_email_rule"],
         "interview_prep_json": row["interview_prep_json"],
+        "resume_tweaks_json": row["resume_tweaks_json"],
+        "harvard_resume_json": row["harvard_resume_json"],
         "status": row["status"],
         "created_at": row["created_at"].isoformat(),
         "updated_at": row["updated_at"].isoformat(),
