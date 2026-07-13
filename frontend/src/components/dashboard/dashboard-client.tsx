@@ -25,6 +25,7 @@ export function DashboardClient() {
     jobs,
     metrics,
     activities,
+    aiProvider,
     apiState,
     isLoading,
     isRefreshing,
@@ -34,8 +35,11 @@ export function DashboardClient() {
     refreshHealth,
     loadJobs,
     scheduleRealtimeReload,
+    setAiProvider,
     changeStatus,
     saveEmailRule,
+    optimizeJobResume,
+    downloadJobHarvardResume,
     removeJob,
     removeAllJobs
   } = useJobs();
@@ -55,7 +59,9 @@ export function DashboardClient() {
     <AppShell>
       <AppHeader
         apiState={apiState}
+        aiProvider={aiProvider}
         isRefreshing={isRefreshing}
+        onAiProviderChange={setAiProvider}
         onRefresh={() => {
           void refreshHealth();
           void loadJobs();
@@ -143,6 +149,8 @@ export function DashboardClient() {
         isSaving={currentSelectedJob ? pendingJobIds.has(currentSelectedJob.id) : false}
         onOpenChange={(open) => !open && setSelectedJob(null)}
         onSaveEmailRule={saveEmailRule}
+        onOptimizeResume={optimizeJobResume}
+        onDownloadHarvardResume={downloadJobHarvardResume}
       />
     </AppShell>
   );

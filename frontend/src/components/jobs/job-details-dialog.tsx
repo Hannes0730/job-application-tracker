@@ -1,6 +1,7 @@
 "use client";
 
-import { BadgeCheck, Building2, CircleDollarSign, Code2, ExternalLink, FileText, Laptop, MapPin, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BadgeCheck, Building2, CircleDollarSign, Code2, ExternalLink, FileText, Laptop, MapPin, Sparkles, Target } from "lucide-react";
 
 import { EmailSyncPanel } from "@/components/jobs/email-sync-panel";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -19,6 +20,8 @@ interface JobDetailsDialogProps {
   isSaving?: boolean;
   onOpenChange: (open: boolean) => void;
   onSaveEmailRule: (jobId: string, rule: string) => Promise<Job>;
+  onOptimizeResume: (jobId: string, baselineResume: string) => Promise<Job>;
+  onDownloadHarvardResume: (jobId: string, baselineResume: string, resumeFile?: File | null) => Promise<void>;
 }
 
 function DetailItem({ icon: Icon, label, value }: { icon: typeof MapPin; label: string; value?: React.ReactNode }) {
@@ -33,12 +36,25 @@ function DetailItem({ icon: Icon, label, value }: { icon: typeof MapPin; label: 
   );
 }
 
-export function JobDetailsDialog({ job, isOpen, isSaving, onOpenChange, onSaveEmailRule }: JobDetailsDialogProps) {
+export function JobDetailsDialog({ job, isOpen, isSaving, onOpenChange, onSaveEmailRule, onOptimizeResume, onDownloadHarvardResume }: JobDetailsDialogProps) {
+  const [baselineResume, setBaselineResume] = useState("");
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [optimizerError, setOptimizerError] = useState("");
+
+  useEffect(() => {
+    setOptimizerError("");
+  }, [job?.id]);
+
   if (!job) return null;
   const tech = Array.isArray(job.primary_tech_stack) ? job.primary_tech_stack.filter(Boolean) : [];
   const isInterviewing = String(job.status || "").toLowerCase() === "interviewing";
   const hasInterviewPrep = Boolean(job.interview_prep_json);
   const isGeneratingPrep = isInterviewing && !hasInterviewPrep && Boolean(isSaving);
+  const resumeTweaks = job.resume_tweaks_json;
+  const keywordsToAdd = Array.isArray(resumeTweaks?.keywords_to_add) ? resumeTweaks.keywords_to_add.filter(Boolean) : [];
+  const bulletTweaks = Array.isArray(resumeTweaks?.bullet_tweaks) ? resumeTweaks.bullet_tweaks.filter((item) => item?.original && item?.optimized) : [];
+  const canOptimizeResume = baselineResume.trim().length > 0 && !isSaving;
+  const canDownloadHarvardResume = (baselineResume.trim().length > 0 || Boolean(resumeFile)) && !isSaving;
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -126,6 +142,114 @@ export function JobDetailsDialog({ job, isOpen, isSaving, onOpenChange, onSaveEm
                   )}
                 </section>
               ) : null}
+
+              <section className="grid gap-3 rounded-lg border border-amber-200 bg-amber-50/60 p-4">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-950">
+                    <Target className="h-4 w-4" aria-hidden="true" />
+                    🎯 Target Resume Optimizer
+                  </h3>
+                  <p className="mt-1 text-sm text-amber-900/80">Tailor a generic resume against this saved job description.</p>
+                </div>
+
+                <label className="grid gap-2 text-sm font-medium text-amber-950">
+                  Paste your generic plain text resume contents here:
+                  <textarea
+                    className="min-h-36 w-full resize-y rounded-md border border-amber-200 bg-background px-3 py-2 text-sm font-normal leading-6 text-foreground shadow-sm outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-200"
+                    placeholder="Paste resume summary, skills, and experience bullets here."
+                    value={baselineResume}
+                    onChange={(event) => {
+                      setBaselineResume(event.target.value);
+                      setOptimizerError("");
+                    }}
+                  />
+                </label>
+
+                <label className="grid gap-2 text-sm font-medium text-amber-950">
+                  Or upload an existing DOCX resume:
+                  <input
+                    className="w-full rounded-md border border-amber-200 bg-background px-3 py-2 text-sm font-normal text-foreground shadow-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:font-medium"
+                    type="file"
+                    accept=".docx,.txt"
+                    onChange={(event) => {
+                      setResumeFile(event.target.files?.[0] || null);
+                      setOptimizerError("");
+                    }}
+                  />
+                </label>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Button
+                    className="w-full sm:w-fit"
+                    disabled={!canOptimizeResume}
+                    onClick={async () => {
+                      try {
+                        setOptimizerError("");
+                        await onOptimizeResume(job.id, baselineResume);
+                      } catch {
+                        setOptimizerError("Resume optimization failed. Check provider API key and backend logs.");
+                      }
+                    }}
+                  >
+                    <Sparkles className={isSaving ? "h-4 w-4 animate-pulse motion-reduce:animate-none" : "h-4 w-4"} aria-hidden="true" />
+                    {isSaving ? "Optimizing Resume..." : "✨ Optimize Resume"}
+                  </Button>
+                  <Button
+                    className="w-full sm:w-fit"
+                    variant="outline"
+                    disabled={!canDownloadHarvardResume}
+                    onClick={async () => {
+                      try {
+                        setOptimizerError("");
+                        await onDownloadHarvardResume(job.id, baselineResume, resumeFile);
+                      } catch {
+                        setOptimizerError("Harvard resume download failed. Check provider API key and backend logs.");
+                      }
+                    }}
+                  >
+                    <FileText className={isSaving ? "h-4 w-4 animate-pulse motion-reduce:animate-none" : "h-4 w-4"} aria-hidden="true" />
+                    {isSaving ? "Building DOCX..." : "Download Harvard DOCX"}
+                  </Button>
+                  {optimizerError ? <p className="text-sm text-destructive">{optimizerError}</p> : null}
+                </div>
+
+                {keywordsToAdd.length || bulletTweaks.length ? (
+                  <div className="grid gap-4 rounded-md border border-amber-200 bg-background p-4">
+                    {keywordsToAdd.length ? (
+                      <div className="grid gap-2">
+                        <h4 className="text-sm font-semibold">High-priority keywords to inject</h4>
+                        <div className="flex flex-wrap gap-2">
+                          {keywordsToAdd.map((keyword) => (
+                            <Badge key={keyword} variant="secondary" className="rounded-md">
+                              {keyword}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {bulletTweaks.length ? (
+                      <div className="grid gap-2">
+                        <h4 className="text-sm font-semibold">Experience bullet improvements</h4>
+                        <div className="grid gap-3">
+                          {bulletTweaks.map((tweak, index) => (
+                            <div key={`${tweak.original}-${index}`} className="grid gap-2 rounded-md border p-3 md:grid-cols-2">
+                              <div>
+                                <p className="text-xs font-semibold uppercase text-muted-foreground">Before</p>
+                                <p className="mt-1 text-sm leading-6">{tweak.original}</p>
+                              </div>
+                              <div>
+                                <p className="text-xs font-semibold uppercase text-muted-foreground">After</p>
+                                <p className="mt-1 text-sm leading-6">{tweak.optimized}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </section>
 
               <section className="grid gap-3">
                 <h3 className="text-sm font-semibold">Job description</h3>
